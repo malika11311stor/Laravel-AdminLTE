@@ -21,6 +21,45 @@ class OrderService
         'returned' => [],
     ];
 
+    /**
+     * Walk an order to a target status through legal transitions, so every
+     * intermediate step runs the same accounting and history as a manual
+     * status change. Used when an order is created/imported directly in a
+     * later status (e.g. delivered).
+     */
+    public function transitionTo(Order $order, string $target, ?int $userId = null): Order
+    {
+        if (!array_key_exists($target, self::TRANSITIONS)) {
+            throw new InvalidArgumentException("حالة غير معروفة: {$target}.");
+        }
+        // Breadth-first search for the shortest legal path.
+        $queue = [[$order->status]];
+        $seen = [$order->status => true];
+        $path = null;
+        while ($queue) {
+            $current = array_shift($queue);
+            $last = end($current);
+            if ($last === $target) {
+                $path = $current;
+                break;
+            }
+            foreach (self::TRANSITIONS[$last] ?? [] as $next) {
+                if (!isset($seen[$next])) {
+                    $seen[$next] = true;
+                    $queue[] = [...$current, $next];
+                }
+            }
+        }
+        if ($path === null) {
+            throw new InvalidArgumentException("لا يوجد مسار مسموح من {$order->status} إلى {$target}.");
+        }
+        foreach (array_slice($path, 1) as $step) {
+            $order = $this->changeStatus($order, $step, $userId);
+        }
+
+        return $order;
+    }
+
     public function changeStatus(Order $order, string $newStatus, ?int $userId = null, ?string $notes = null): Order
     {
         return DB::transaction(function () use ($order, $newStatus, $userId, $notes) {

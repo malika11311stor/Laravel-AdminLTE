@@ -4,7 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Exports\ResourceExport;
 use App\Imports\ResourceImport;
+use App\Support\DriverScope;
 use App\Support\Resources;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
@@ -38,8 +40,8 @@ class ResourceController extends Controller
         if (!empty($cfg['with'])) {
             $query->with($cfg['with']);
         }
-        if ($resource === 'orders' && auth()->user()->hasRole('Driver') && auth()->user()->driver_id) {
-            $query->where('driver_id', auth()->user()->driver_id);
+        if ($resource === 'orders') {
+            DriverScope::scopeOrders($query, auth()->user());
         }
         if ($search = trim((string) $request->input('q'))) {
             $query->where(function ($q) use ($cfg, $search) {
@@ -80,8 +82,16 @@ class ResourceController extends Controller
             }
             return redirect()->route('erp.index', $resource)->with('success', 'تمت التسوية بنجاح.');
         }
+        if ($resource === 'orders' && DriverScope::isDriverOnly(auth()->user())) {
+            abort_unless(auth()->user()->driver_id, 403);
+            $data['driver_id'] = auth()->user()->driver_id;
+        }
         $model = $cfg['model'];
-        $item = $model::create($data);
+        if ($resource === 'orders') {
+            $item = $this->createOrderWithStatus($data);
+        } else {
+            $item = $model::create($data);
+        }
         $this->afterSave($request, $resource, $item);
         return redirect()->route('erp.index', $resource)->with('success', 'تمت الإضافة بنجاح.');
     }
@@ -92,6 +102,9 @@ class ResourceController extends Controller
         $this->authorizeWrite($cfg);
         abort_if(!empty($cfg['readonly']), 403);
         $item = $cfg['model']::findOrFail($id);
+        if ($resource === 'orders') {
+            DriverScope::authorizeOrder(auth()->user(), $item);
+        }
         return view('erp.form', compact('cfg', 'resource', 'item'));
     }
 
@@ -101,8 +114,30 @@ class ResourceController extends Controller
         $this->authorizeWrite($cfg);
         abort_if(!empty($cfg['readonly']), 403);
         $item = $cfg['model']::findOrFail($id);
+        if ($resource === 'orders') {
+            DriverScope::authorizeOrder(auth()->user(), $item);
+        }
         $data = $this->validated($request, $cfg, $item, $resource);
-        $item->update($data);
+        if ($resource === 'orders' && DriverScope::isDriverOnly(auth()->user())) {
+            // A driver can never reassign an order away from themselves.
+            $data['driver_id'] = auth()->user()->driver_id;
+        }
+        if ($resource === 'orders' && array_key_exists('status', $data) && $data['status'] !== $item->status) {
+            $newStatus = $data['status'];
+            unset($data['status']);
+            try {
+                DB::transaction(function () use ($item, $data, $newStatus) {
+                    $item->update($data);
+                    app(\App\Services\OrderService::class)
+                        ->changeStatus($item->fresh(), $newStatus, auth()->id());
+                });
+            } catch (\InvalidArgumentException $e) {
+                return back()->withErrors(['status' => $e->getMessage()])->withInput();
+            }
+            $item->refresh();
+        } else {
+            $item->update($data);
+        }
         $this->afterSave($request, $resource, $item);
         return redirect()->route('erp.index', $resource)->with('success', 'تم التعديل بنجاح.');
     }
@@ -112,7 +147,18 @@ class ResourceController extends Controller
         $cfg = $this->cfg($resource);
         $this->authorizeWrite($cfg);
         abort_if(!empty($cfg['readonly']), 403);
-        $cfg['model']::findOrFail($id)->delete();
+        $item = $cfg['model']::findOrFail($id);
+        if ($resource === 'orders') {
+            DriverScope::authorizeOrder(auth()->user(), $item);
+        }
+        if ($resource === 'merchants' && $item->hasRelatedRecords()) {
+            return back()->withErrors(['delete' => 'لا يمكن حذف تاجر له طلبات أو تسويات أو مرتجعات أو قيود مالية مرتبطة. عطّل التاجر بدلًا من حذفه حفاظًا على السجلات المحاسبية.']);
+        }
+        try {
+            $item->delete();
+        } catch (\Illuminate\Database\QueryException|\DomainException $e) {
+            return back()->withErrors(['delete' => 'لا يمكن حذف هذا السجل لوجود سجلات مرتبطة به.']);
+        }
         return redirect()->route('erp.index', $resource)->with('success', 'تم الحذف.');
     }
 
@@ -120,17 +166,42 @@ class ResourceController extends Controller
     {
         $cfg = $this->cfg($resource);
         $this->authorizeView($cfg);
-        return Excel::download(new ResourceExport($cfg), $resource . '.xlsx');
+        return Excel::download(new ResourceExport($cfg, $resource, auth()->user()), $resource . '.xlsx');
     }
 
     public function import(Request $request, string $resource)
     {
         $cfg = $this->cfg($resource);
         $this->authorizeWrite($cfg);
+        abort_if(DriverScope::isDriverOnly(auth()->user()), 403);
         abort_unless(!empty($cfg['importable']), 403);
         $request->validate(['file' => ['required', 'file', 'mimes:xlsx,csv,txt']]);
         Excel::import(new ResourceImport($resource, $cfg), $request->file('file'));
         return redirect()->route('erp.index', $resource)->with('success', 'تم الاستيراد بنجاح.');
+    }
+
+    /**
+     * Create an order and walk it to the requested initial status through
+     * OrderService, so delivery accounting and status history always run.
+     */
+    private function createOrderWithStatus(array $data)
+    {
+        $target = $data['status'] ?? 'new';
+        $data['status'] = 'new';
+        return DB::transaction(function () use ($data, $target) {
+            $order = \App\Models\Order::create($data);
+            \App\Models\OrderStatusHistory::create([
+                'order_id' => $order->id,
+                'old_status' => null,
+                'new_status' => 'new',
+                'user_id' => auth()->id(),
+                'is_demo' => (bool) $order->is_demo,
+            ]);
+            if ($target !== 'new') {
+                app(\App\Services\OrderService::class)->transitionTo($order, $target, auth()->id());
+            }
+            return $order->fresh();
+        });
     }
 
     private function validated(Request $request, array $cfg, $item, string $resource): array
@@ -195,7 +266,7 @@ class ResourceController extends Controller
         if ($resource === 'users' && $request->filled('role')) {
             $item->syncRoles([$request->input('role')]);
         }
-        if ($resource === 'orders' && $item->wasRecentlyCreated) {
+        if ($resource === 'orders' && $item->wasRecentlyCreated && !$item->histories()->exists()) {
             \App\Models\OrderStatusHistory::create([
                 'order_id' => $item->id,
                 'old_status' => null,

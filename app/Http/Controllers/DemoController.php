@@ -13,7 +13,10 @@ class DemoController extends Controller
         abort_unless(auth()->user()->hasRole('Admin'), 403);
         $count = (int) $request->input('count', 5000);
         $count = max(1, min($count, 20000));
-        (new DemoDataSeeder())->run($count);
+        $seeded = (new DemoDataSeeder())->run($count);
+        if (!$seeded) {
+            return back()->with('success', 'بيانات التجربة موجودة بالفعل ولم يتم تكرارها. امسحها أولًا لو عايز تولّدها من جديد.');
+        }
         return back()->with('success', "تم توليد {$count} شحنة تجريبية.");
     }
 

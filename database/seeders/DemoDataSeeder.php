@@ -7,7 +7,25 @@ use Illuminate\Support\Facades\DB;
 
 class DemoDataSeeder extends Seeder
 {
-    public function run(int $orderCount = 5000): void
+    /**
+     * Idempotent: if demo data already exists this is a no-op returning
+     * false instead of failing on duplicate demo codes. Clear demo data
+     * first (demo:clear) to regenerate. The whole seed runs in one
+     * transaction so a failure never leaves half-written demo data.
+     */
+    public function run(int $orderCount = 5000): bool
+    {
+        if (DB::table('merchants')->where('is_demo', 1)->exists()
+            || DB::table('orders')->where('is_demo', 1)->exists()) {
+            return false;
+        }
+
+        DB::transaction(fn () => $this->seed($orderCount));
+
+        return true;
+    }
+
+    private function seed(int $orderCount): void
     {
         config(['erp.audit_enabled' => false]);
         $now = now();

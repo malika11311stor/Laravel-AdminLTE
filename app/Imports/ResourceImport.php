@@ -47,6 +47,29 @@ class ResourceImport implements ToCollection, WithHeadingRow
             if (empty($data)) {
                 continue;
             }
+            if ($this->resource === 'orders') {
+                // Imported orders walk the same status path as manual ones,
+                // so delivered imports run delivery accounting and history.
+                $target = $data['status'] ?? 'new';
+                if (!array_key_exists($target, \App\Services\OrderService::TRANSITIONS)) {
+                    continue;
+                }
+                $data['status'] = 'new';
+                \Illuminate\Support\Facades\DB::transaction(function () use ($data, $target) {
+                    $order = \App\Models\Order::create($data);
+                    \App\Models\OrderStatusHistory::create([
+                        'order_id' => $order->id,
+                        'old_status' => null,
+                        'new_status' => 'new',
+                        'user_id' => auth()->id(),
+                        'is_demo' => (bool) $order->is_demo,
+                    ]);
+                    if ($target !== 'new') {
+                        app(\App\Services\OrderService::class)->transitionTo($order, $target, auth()->id());
+                    }
+                });
+                continue;
+            }
             $model::create($data);
         }
     }

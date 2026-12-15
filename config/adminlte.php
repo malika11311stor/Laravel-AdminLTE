@@ -198,9 +198,14 @@ return [
 
     'logout_method' => null,
     'login_url' => 'login',
-    'register_url' => 'login',
-    'password_reset_url' => 'login',
-    'password_email_url' => 'password/email',
+    // Registration and self-service password reset are intentionally
+    // disabled: this is an internal system, accounts are created by an
+    // Admin from the Users section, and there are no register/reset routes.
+    // false hides both links on the auth pages instead of pointing them
+    // at the login page.
+    'register_url' => false,
+    'password_reset_url' => false,
+    'password_email_url' => false,
     'profile_url' => false,
 
     /*

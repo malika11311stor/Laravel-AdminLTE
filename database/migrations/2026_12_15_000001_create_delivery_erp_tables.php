@@ -82,7 +82,7 @@ return new class extends Migration
         Schema::create('merchant_settlements', function (Blueprint $table) {
             $table->id();
             $table->string('code')->unique();
-            $table->foreignId('merchant_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('merchant_id')->constrained()->restrictOnDelete();
             $table->date('settlement_date');
             $table->unsignedInteger('orders_count')->default(0);
             $table->decimal('collected_total', 14, 2)->default(0);
@@ -99,7 +99,7 @@ return new class extends Migration
             $table->id();
             $table->string('code')->unique();
             $table->date('order_date');
-            $table->foreignId('merchant_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('merchant_id')->constrained()->restrictOnDelete();
             $table->string('customer_name');
             $table->string('customer_phone');
             $table->foreignId('zone_id')->nullable()->constrained()->nullOnDelete();
@@ -146,7 +146,7 @@ return new class extends Migration
             $table->decimal('amount', 14, 2);
             $table->string('payment_method')->default('cash');
             $table->foreignId('order_id')->nullable()->constrained()->nullOnDelete();
-            $table->foreignId('merchant_id')->nullable()->constrained()->nullOnDelete();
+            $table->foreignId('merchant_id')->nullable()->constrained()->restrictOnDelete();
             $table->foreignId('driver_id')->nullable()->constrained()->nullOnDelete();
             $table->string('from_account')->nullable();
             $table->string('to_account')->nullable();
@@ -163,7 +163,7 @@ return new class extends Migration
             $table->string('transfer_time')->nullable();
             $table->foreignId('order_id')->nullable()->constrained()->nullOnDelete();
             $table->string('invoice_number')->nullable();
-            $table->foreignId('merchant_id')->nullable()->constrained()->nullOnDelete();
+            $table->foreignId('merchant_id')->nullable()->constrained()->restrictOnDelete();
             $table->foreignId('driver_id')->nullable()->constrained()->nullOnDelete();
             $table->decimal('amount', 14, 2);
             $table->string('from_account')->nullable();
@@ -181,7 +181,7 @@ return new class extends Migration
             $table->id();
             $table->string('code')->unique();
             $table->foreignId('order_id')->constrained()->cascadeOnDelete();
-            $table->foreignId('merchant_id')->nullable()->constrained()->nullOnDelete();
+            $table->foreignId('merchant_id')->nullable()->constrained()->restrictOnDelete();
             $table->foreignId('driver_id')->nullable()->constrained()->nullOnDelete();
             $table->string('reason')->nullable();
             $table->string('current_location')->nullable();
