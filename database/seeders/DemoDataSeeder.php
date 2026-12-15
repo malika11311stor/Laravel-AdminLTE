@@ -8,21 +8,55 @@ use Illuminate\Support\Facades\DB;
 class DemoDataSeeder extends Seeder
 {
     /**
-     * Idempotent: if demo data already exists this is a no-op returning
-     * false instead of failing on duplicate demo codes. Clear demo data
-     * first (demo:clear) to regenerate. The whole seed runs in one
-     * transaction so a failure never leaves half-written demo data.
+     * Safe to run repeatedly: each run generates a new batch of demo
+     * orders (with fresh, non-colliding codes) reusing the existing demo
+     * merchants/drivers/vehicles, so a second demo:seed without
+     * demo:clear adds another batch instead of failing on the unique
+     * merchants.code. Everything stays flagged is_demo, so demo:clear
+     * still removes all batches. The whole seed runs in one transaction
+     * so a failure never leaves half-written demo data.
      */
     public function run(int $orderCount = 5000): bool
     {
-        if (DB::table('merchants')->where('is_demo', 1)->exists()
-            || DB::table('orders')->where('is_demo', 1)->exists()) {
-            return false;
-        }
-
         DB::transaction(fn () => $this->seed($orderCount));
 
         return true;
+    }
+
+    /** Highest numeric suffix among demo codes like ORD-95000, or $floor. */
+    private function maxDemoCodeNumber(string $table, string $prefix, int $floor): int
+    {
+        $max = $floor;
+        foreach (DB::table($table)->where('is_demo', 1)->where('code', 'like', $prefix . '-%')->pluck('code') as $code) {
+            $suffix = substr((string) $code, strlen($prefix) + 1);
+            if (is_numeric($suffix)) {
+                $max = max($max, (int) $suffix);
+            }
+        }
+
+        return $max;
+    }
+
+    /**
+     * Id of the demo row with this code, creating it when missing. If the
+     * code is taken by a real (non-demo) record, a suffixed demo code is
+     * used instead so demo data never attaches to real records.
+     */
+    private function demoRowId(string $table, string $code, array $attributes): int
+    {
+        $existing = DB::table($table)->where('code', $code)->first();
+        if ($existing && (int) $existing->is_demo === 1) {
+            return (int) $existing->id;
+        }
+        if ($existing) {
+            $n = 2;
+            while (DB::table($table)->where('code', $code . '-D' . $n)->exists()) {
+                $n++;
+            }
+            $code = $code . '-D' . $n;
+        }
+
+        return DB::table($table)->insertGetId(array_merge($attributes, ['code' => $code]));
     }
 
     private function seed(int $orderCount): void
@@ -34,8 +68,7 @@ class DemoDataSeeder extends Seeder
         $business = ['إلكترونيات', 'ملابس', 'أغذية', 'كتب', 'ألعاب', 'بقالة', 'مفروشات', 'صيدلية', 'مستحضرات تجميل', 'أدوات منزلية'];
         $merchantIds = [];
         foreach ($merchantNames as $i => $name) {
-            $merchantIds[] = DB::table('merchants')->insertGetId([
-                'code' => 'MCH-' . str_pad((string) (900 + $i + 1), 4, '0', STR_PAD_LEFT),
+            $merchantIds[] = $this->demoRowId('merchants', 'MCH-' . str_pad((string) (900 + $i + 1), 4, '0', STR_PAD_LEFT), [
                 'name' => $name . ' (تجربة)',
                 'phone' => '05' . str_pad((string) (10000000 + $i * 137), 8, '0', STR_PAD_LEFT),
                 'business_type' => $business[$i % count($business)],
@@ -52,8 +85,7 @@ class DemoDataSeeder extends Seeder
         $driverNames = ['محمد علي', 'عمر حسن', 'كريم سعيد', 'أحمد محمود', 'خالد عبدالله', 'سامي فؤاد', 'يوسف إبراهيم', 'طارق منصور', 'هشام جمال', 'وليد فاروق', 'عادل ناصر', 'رامي حسان', 'فادي عمر', 'نبيل كامل', 'سليم حاتم', 'مازن رشيد', 'باسم وليد', 'حسام الدين', 'عمرو خالد', 'شريف منير', 'تامر حسني', 'وائل جمعة', 'إيهاب توفيق', 'محمود سعد', 'أشرف زكي'];
         $driverIds = [];
         foreach ($driverNames as $i => $name) {
-            $driverIds[] = DB::table('drivers')->insertGetId([
-                'code' => 'DRV-' . str_pad((string) (900 + $i + 1), 4, '0', STR_PAD_LEFT),
+            $driverIds[] = $this->demoRowId('drivers', 'DRV-' . str_pad((string) (900 + $i + 1), 4, '0', STR_PAD_LEFT), [
                 'name' => $name,
                 'phone' => '05' . str_pad((string) (20000000 + $i * 211), 8, '0', STR_PAD_LEFT),
                 'vehicle_type' => $i % 3 === 0 ? 'motorcycle' : 'car',
@@ -67,8 +99,7 @@ class DemoDataSeeder extends Seeder
         }
 
         foreach (range(1, 16) as $i) {
-            DB::table('vehicles')->insert([
-                'code' => 'VEH-' . str_pad((string) (900 + $i), 4, '0', STR_PAD_LEFT),
+            $this->demoRowId('vehicles', 'VEH-' . str_pad((string) (900 + $i), 4, '0', STR_PAD_LEFT), [
                 'plate_number' => 'دبي ' . (10000 + $i * 37),
                 'driver_id' => $driverIds[$i - 1],
                 'fuel_cost' => 300 + $i * 20,
@@ -91,7 +122,10 @@ class DemoDataSeeder extends Seeder
         $statuses = ['new', 'preparing', 'out_for_delivery', 'delivered', 'postponed', 'no_answer', 'rejected', 'returned'];
         $payments = ['cash', 'cash', 'cash', 'bank_transfer', 'bank_transfer', 'card', 'partial'];
         $fees = [15, 20, 25, 30, 35, 40, 50];
-        $startCode = 90000;
+        $startCode = $this->maxDemoCodeNumber('orders', 'ORD', 90000);
+        $treasuryStart = $this->maxDemoCodeNumber('treasury_transactions', 'TRX', 90000);
+        $returnStart = $this->maxDemoCodeNumber('returns', 'RET', 90000);
+        $expenseStart = $this->maxDemoCodeNumber('expenses', 'EXP', 90000);
 
         $orders = [];
         $treasury = [];
@@ -138,7 +172,7 @@ class DemoDataSeeder extends Seeder
             ];
             if ($status === 'delivered' && mt_rand(1, 100) <= 70) {
                 $treasury[] = [
-                    'code' => 'TRX-' . (90000 + count($treasury) + 1),
+                    'code' => 'TRX-' . ($treasuryStart + count($treasury) + 1),
                     'transaction_date' => $date->toDateString(),
                     'type' => 'income', 'category' => 'cash_collection',
                     'amount' => $collected, 'payment_method' => 'cash',
@@ -150,7 +184,7 @@ class DemoDataSeeder extends Seeder
             }
             if ($status === 'returned') {
                 $returns[] = [
-                    'code' => 'RET-' . (90000 + count($returns) + 1),
+                    'code' => 'RET-' . ($returnStart + count($returns) + 1),
                     'order_id' => null, 'merchant_id' => $merchantId, 'driver_id' => $driverId,
                     'reason' => ['تأخر التوصيل', 'العميل غيّر رأيه', 'العميل غير راضٍ', 'خطأ في الطلب', 'منتج تالف'][mt_rand(0, 4)],
                     'current_location' => ['with_driver', 'warehouse', 'with_merchant'][mt_rand(0, 2)],
@@ -192,7 +226,7 @@ class DemoDataSeeder extends Seeder
         $expenses = [];
         for ($i = 1; $i <= 186; $i++) {
             $expenses[] = [
-                'code' => 'EXP-' . (90000 + $i),
+                'code' => 'EXP-' . ($expenseStart + $i),
                 'expense_date' => now()->subDays(mt_rand(0, 60))->toDateString(),
                 'category' => $expenseCats[mt_rand(0, count($expenseCats) - 1)],
                 'amount' => mt_rand(50, 1500),
@@ -206,8 +240,7 @@ class DemoDataSeeder extends Seeder
         DB::table('expenses')->insert($expenses);
 
         for ($i = 1; $i <= 8; $i++) {
-            DB::table('alerts')->insert([
-                'code' => 'ALR-' . (900 + $i),
+            $this->demoRowId('alerts', 'ALR-' . (900 + $i), [
                 'alert_date' => now()->subDays($i)->toDateString(),
                 'type' => ['مرتجع', 'تأخير', 'مندوب'][$i % 3],
                 'source' => ['RETURNS', 'ORDERS', 'DRIVERS'][$i % 3],

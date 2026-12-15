@@ -139,17 +139,26 @@ class ReviewFixesTest extends TestCase
         $this->get('/register')->assertNotFound();
     }
 
-    public function test_demo_seed_is_idempotent(): void
+    public function test_demo_seed_second_run_adds_another_batch(): void
     {
         Artisan::call('demo:seed', ['count' => 30]);
-        $orders = Order::where('is_demo', true)->count();
         $merchants = Merchant::where('is_demo', true)->count();
-        $this->assertSame(30, $orders);
+        $drivers = Driver::where('is_demo', true)->count();
+        $this->assertSame(30, Order::where('is_demo', true)->count());
 
-        // Second run: no exception, no duplicates.
+        // Second run without demo:clear: a new batch, no code collisions,
+        // demo merchants/drivers are reused rather than duplicated.
         Artisan::call('demo:seed', ['count' => 30]);
-        $this->assertSame($orders, Order::where('is_demo', true)->count());
+        $this->assertSame(60, Order::where('is_demo', true)->count());
         $this->assertSame($merchants, Merchant::where('is_demo', true)->count());
+        $this->assertSame($drivers, Driver::where('is_demo', true)->count());
+        $codes = Order::where('is_demo', true)->pluck('code');
+        $this->assertSame($codes->count(), $codes->unique()->count());
+
+        // demo:clear still removes every batch.
+        Artisan::call('demo:clear');
+        $this->assertSame(0, Order::where('is_demo', true)->count());
+        $this->assertSame(0, Merchant::where('is_demo', true)->count());
     }
 
     public function test_edit_form_status_change_runs_delivery_accounting_and_history(): void
