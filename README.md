@@ -1,43 +1,57 @@
-# Easy AdminLTE integration with Laravel
+# نظام إدارة التوصيل — Delivery ERP (Laravel + AdminLTE)
 
-[![Latest Packagist Version](https://img.shields.io/packagist/v/jeroennoten/Laravel-AdminLTE?logo=github&logoColor=white&style=flat-square)](https://packagist.org/packages/jeroennoten/Laravel-AdminLTE)
-[![Total Downloads](https://img.shields.io/packagist/dt/jeroennoten/Laravel-AdminLTE.svg?logo=github&logoColor=white&style=flat-square)](https://packagist.org/packages/jeroennoten/Laravel-AdminLTE)
-[![GitHub Checks Status](https://img.shields.io/github/checks-status/jeroennoten/Laravel-AdminLTE/master?logo=github-actions&logoColor=white&style=flat-square)](https://github.com/jeroennoten/Laravel-AdminLTE/actions)
-[![Quality Score](https://img.shields.io/scrutinizer/quality/g/jeroennoten/Laravel-AdminLTE.svg?logo=scrutinizer&style=flat-square)](https://scrutinizer-ci.com/g/jeroennoten/Laravel-AdminLTE)
-[![Code Coverage](https://img.shields.io/scrutinizer/coverage/g/jeroennoten/Laravel-AdminLTE.svg?logo=scrutinizer&style=flat-square)](https://scrutinizer-ci.com/g/jeroennoten/Laravel-AdminLTE)
-[![StyleCI](https://styleci.io/repos/38200433/shield?branch=master)](https://styleci.io/repos/38200433)
+تطبيق Laravel عربي RTL كامل لإدارة شركة توصيل (COD) في الإمارات، مبني من ملف `Delivery_ERP_System_2026.xlsx`.
 
-This package provides an easy way to quickly set up [AdminLTE v3](https://adminlte.io/themes/v3/) with [Laravel](https://laravel.com/) (7 or higher). It has no others requirements and dependencies besides **Laravel**, so you can start building your admin panel immediately. The package provides a [blade template](https://laravel.com/docs/blade) that you can extend and an advanced menu configuration system. Also, and optionally, the package offers a set of **AdminLTE** styled authentication views that you can use in replacement of the ones that are provided by the legacy [laravel/ui](https://github.com/laravel/ui) authentication scaffolding.
+## الإصدارات المستخدمة (تم التحقق 2026-12-15)
+- PHP 8.3.6 (أحدث مدعوم على Ubuntu 24.04) — يتطلب PHP ^8.3
+- Laravel Framework v13.46.0
+- jeroennoten/laravel-adminlte v4.1.0 (AdminLTE 4 / Bootstrap 5.3, RTL مدمج)
+- spatie/laravel-permission 8.6.1
+- maatwebsite/excel 4.0.7
+- Chart.js 4.6.3 (CDN)
+- Composer 2.11.4
 
-If you want to use an older **Laravel** or **AdminLTE** version, review the following package releases:
-- **Releases 1.x**:
-  These releases supports Laravel 5 and include AdminLTE v2
-- **Releases 2.x**:
-  These releases supports Laravel 6 and include AdminLTE v2
-- **Releases 3.x (<=3.8.6)**:
-  These releases supports Laravel 6 and include AdminLTE v3
+## التشغيل محليًا
+```bash
+composer install
+cp .env.example .env
+php artisan key:generate
+# SQLite افتراضيًا؛ أو عدّل DB_* في .env لـ MySQL
+php artisan migrate --seed
+php artisan serve
+```
+افتح http://127.0.0.1:8000 وسجّل الدخول:
+- البريد: `admin@example.com`
+- كلمة المرور: `password` ⚠️ غيّرها فورًا، أو عيّن `ADMIN_EMAIL` / `ADMIN_PASSWORD` في `.env` قبل الـ seed.
 
-## Documentation
+النظام يبدأ فاضيًا ونظيفًا للشغل الحقيقي، مع 206 منطقة إمارات و5 أدوار (Admin/Accountant/Ops/Manager/Driver) وإعدادات افتراضية.
 
-All documentation is available at [Laravel-AdminLTE Documentation](https://jeroennoten.github.io/Laravel-AdminLTE) site, we encourage you to read it. If you are new start with the [Installation Guide](https://jeroennoten.github.io/Laravel-AdminLTE/sections/overview/installation.html). To update the package consult the [Updating Guide](https://jeroennoten.github.io/Laravel-AdminLTE/sections/overview/updating.html).
+## بيانات التجربة
+```bash
+php artisan demo:seed 5000   # توليد 5000 شحنة تجريبية + تجار/مناديب/مركبات/خزنة/مرتجعات/مصروفات
+php artisan demo:clear       # مسح بيانات التجربة فقط دون مساس بالبيانات الحقيقية
+```
+أو من أزرار لوحة التحكم (Admin فقط).
 
+## الأقسام
+لوحة تحكم برسوم بيانية، طلبات، تجار، مناديب، خزنة، تحويلات بنكية، تسويات تجار، مرتجعات، مصروفات، مركبات، مناطق، تنبيهات، مستخدمون، سجل عمليات، إعدادات.
+كل قسم: بحث + تصفية + ترقيم صفحات + إضافة/تعديل/حذف + تصدير Excel. استيراد Excel/CSV للتجار والمناديب والطلبات.
 
-## Requirements
+### عناوين أعمدة الاستيراد
+- التجار: `name,phone,email,address,commission_type,commission_value,bank_name,iban`
+- المناديب: `name,phone,emirates_id,commission_per_delivery,zone_id`
+- الطلبات: `merchant_code,driver_code,zone_code,customer_name,customer_phone,customer_address,order_date,order_value,delivery_fee,payment_method,status,notes`
+  (بديلًا عن الأكواد يمكن استخدام `merchant_id,driver_id,zone_id`)
 
-The current package requirements are:
+## الحسابات
+- تحصيل COD يُسجَّل في الخزنة عند التسليم مرة واحدة فقط، داخل transaction.
+- عمولة التاجر (نسبة/ثابت) وعمولة المندوب تُحسب وتُحفظ على الطلب وقت التسليم.
+- تسوية التاجر: صافي = المحصّل − رسوم التوصيل − عمولة التاجر، مع قفل الصفوف لمنع التسوية المزدوجة، وتسجيل تحويل + قيد خزنة.
 
-- Laravel >= 8.x
-- PHP >= 7.3
+## الاختبارات
+```bash
+php artisan test
+```
 
-
-## Issues, Questions and Pull Requests
-
-You can report issues or ask questions in the [issues section](https://github.com/jeroennoten/Laravel-AdminLTE/issues). Please, start your issue with `[BUG]` and your question with `[QUESTION]` in the subject.
-
-If you have a question, it is recommended to make a search over the closed issues first.
-
-To submit a Pull Request, fork this repository and create a new branch to commit your new changes there. Finally, open a Pull Request from your new branch. Refer to the [contribution guidelines](https://github.com/jeroennoten/Laravel-AdminLTE/blob/master/.github/CONTRIBUTING.md) for detailed instructions. When submitting a Pull Request take the next notes into consideration:
-
-- Verify that the Pull Request doesn't introduce a high downgrade on the code quality.
-- If the Pull Request adds a new feature, consider adding a proposal of the documentation for this feature too.
-- Keep the package focused, don't add special support to other packages or to solve very particular situations. These changes will make the package harder to maintain.
+## الإنتاج
+`APP_ENV=production`، `APP_DEBUG=false`، MySQL، تشغيل queue worker وscheduler، نسخ احتياطي دوري لقاعدة البيانات، وتغيير بيانات الأدمن الافتراضية.
