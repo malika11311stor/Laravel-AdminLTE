@@ -10,6 +10,7 @@ use App\Models\Order;
 use App\Models\TreasuryTransaction;
 use App\Support\DriverScope;
 use App\Support\Erp;
+use App\Support\Money;
 use Illuminate\Support\Facades\DB;
 
 class DashboardController extends Controller
@@ -27,13 +28,15 @@ class DashboardController extends Controller
             'delivered' => $delivered,
             'delivery_rate' => $total ? round($delivered / $total * 100, 1) : 0,
             'returned' => $returned,
-            'revenue' => (float) $orders()->sum('collected_amount'),
-            'expenses' => (float) Expense::when($driverOnly, fn ($q) => $q->where('driver_id', $user->driver_id ?? 0))->sum('amount'),
+            'revenue' => Money::normalize((string) $orders()->sum('collected_amount')),
+            'expenses' => Money::normalize((string) Expense::when($driverOnly, fn ($q) => $q->where('driver_id', $user->driver_id ?? 0))->sum('amount')),
             'open_alerts' => $driverOnly ? 0 : Alert::where('status', 'open')->count(),
-            'treasury_net' => (float) TreasuryTransaction::when($driverOnly, fn ($q) => $q->where('driver_id', $user->driver_id ?? 0))->where('type', 'income')->sum('amount')
-                - (float) TreasuryTransaction::when($driverOnly, fn ($q) => $q->where('driver_id', $user->driver_id ?? 0))->where('type', 'expense')->sum('amount'),
+            'treasury_net' => Money::sub(
+                (string) TreasuryTransaction::when($driverOnly, fn ($q) => $q->where('driver_id', $user->driver_id ?? 0))->where('type', 'income')->sum('amount'),
+                (string) TreasuryTransaction::when($driverOnly, fn ($q) => $q->where('driver_id', $user->driver_id ?? 0))->where('type', 'expense')->sum('amount')
+            ),
         ];
-        $kpis['net_profit'] = $kpis['revenue'] - $kpis['expenses'];
+        $kpis['net_profit'] = Money::sub($kpis['revenue'], $kpis['expenses']);
 
         $statusCounts = $orders()->select('status', DB::raw('COUNT(*) as c'))->groupBy('status')->pluck('c', 'status');
         $statusChart = [
@@ -58,8 +61,9 @@ class DashboardController extends Controller
         $weekChart = [
             'labels' => $days->map(fn ($d) => \Carbon\Carbon::parse($d)->format('d/m'))->all(),
             'orders' => $days->map(fn ($d) => (int) ($daily[$d]->c ?? 0))->all(),
-            'revenue' => $days->map(fn ($d) => (float) ($daily[$d]->rev ?? 0))->all(),
-            'expenses' => $days->map(fn ($d) => (float) ($dailyExpenses[$d] ?? 0))->all(),
+            // Display-only float for Chart.js; exact sums, never reused in money math.
+            'revenue' => $days->map(fn ($d) => (float) Money::normalize((string) ($daily[$d]->rev ?? 0)))->all(),
+            'expenses' => $days->map(fn ($d) => (float) Money::normalize((string) ($dailyExpenses[$d] ?? 0)))->all(),
         ];
 
         $drivers = Driver::when($driverOnly, fn ($q) => $q->where('id', $user->driver_id ?? 0))->withCount([

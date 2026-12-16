@@ -7,6 +7,7 @@ use App\Models\MerchantSettlement;
 use App\Models\Order;
 use App\Models\Transfer;
 use App\Models\TreasuryTransaction;
+use App\Support\Money;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -26,10 +27,11 @@ class MerchantSettlementService
                 throw new InvalidArgumentException('لا توجد طلبات مسلّمة غير مسوّاة لهذا التاجر.');
             }
 
-            $collected = (float) $orders->sum('collected_amount');
-            $fees = (float) $orders->sum('delivery_fee');
-            $commission = (float) $orders->sum('merchant_commission_amount');
-            $net = round($collected - $fees - $commission, 2);
+            $collected = Money::sum($orders, 'collected_amount');
+            $fees = Money::sum($orders, 'delivery_fee');
+            $commission = Money::sum($orders, 'merchant_commission_amount');
+            // Exact decimal subtraction of already-rounded amounts; no re-rounding.
+            $net = Money::sub(Money::sub($collected, $fees), $commission);
 
             $settlement = MerchantSettlement::create([
                 'merchant_id' => $merchant->id,
@@ -53,6 +55,7 @@ class MerchantSettlementService
             $merchant->increment('paid_amount', $net);
 
             Transfer::create([
+                'dedupe_key' => 'merchant_settlement:' . $settlement->id,
                 'transfer_date' => now()->toDateString(),
                 'transfer_time' => now()->format('H:i'),
                 'invoice_number' => 'INV-' . str_pad((string) $settlement->id, 4, '0', STR_PAD_LEFT),
@@ -66,6 +69,7 @@ class MerchantSettlementService
             ]);
 
             TreasuryTransaction::create([
+                'dedupe_key' => 'merchant_settlement:' . $settlement->id,
                 'transaction_date' => now()->toDateString(),
                 'type' => 'expense',
                 'category' => 'merchant_settlement',

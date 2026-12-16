@@ -15,7 +15,7 @@ class Merchant extends Model
 
     protected $guarded = [];
 
-    protected $casts = ['is_demo' => 'boolean', 'is_active' => 'boolean'];
+    protected $casts = ['is_demo' => 'boolean', 'is_active' => 'boolean', 'commission_value' => 'decimal:2', 'paid_amount' => 'decimal:2'];
 
     protected static function booted(): void
     {
