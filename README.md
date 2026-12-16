@@ -16,14 +16,13 @@
 composer install
 cp .env.example .env
 php artisan key:generate
+# عيّن ADMIN_PASSWORD في .env (مطلوبة — لا توجد كلمة مرور افتراضية والـ seed يفشل بدونها)
 # SQLite افتراضيًا؛ أو عدّل DB_* في .env لـ MySQL
 php artisan migrate --seed
 php artisan serve
 ```
 أصول AdminLTE المنشورة (`public/vendor`) ليست في الريبو؛ تُنشر عند التثبيت بـ `php artisan adminlte:install --only=assets --force` لو لم تكن موجودة.
-افتح http://127.0.0.1:8000 وسجّل الدخول:
-- البريد: `admin@example.com`
-- كلمة المرور: `password` ⚠️ غيّرها فورًا، أو عيّن `ADMIN_EMAIL` / `ADMIN_PASSWORD` في `.env` قبل الـ seed.
+افتح http://127.0.0.1:8000 وسجّل الدخول ببريد الأدمن (`ADMIN_EMAIL`، افتراضيًا `admin@example.com`) وكلمة المرور التي عيّنتها في `ADMIN_PASSWORD`.
 
 النظام يبدأ فاضيًا ونظيفًا للشغل الحقيقي، مع 206 منطقة إمارات و5 أدوار (Admin/Accountant/Ops/Manager/Driver) وإعدادات افتراضية.
 

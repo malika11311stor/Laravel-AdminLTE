@@ -213,7 +213,9 @@ class ResourceController extends Controller
                 $rules[$name] = ['nullable', Rule::in(array_keys($field['options']))];
                 continue;
             }
-            $rule = [(!empty($field['required']) && !($resource === 'users' && $name === 'password')) ? 'required' : 'nullable'];
+            // A new account must get an explicit password; on edit, blank means "keep current".
+            $isUserPassword = $resource === 'users' && $name === 'password';
+            $rule = [(!empty($field['required']) || ($isUserPassword && !$item)) ? 'required' : 'nullable'];
             switch ($field['type']) {
                 case 'money':
                 case 'number':
@@ -252,10 +254,9 @@ class ResourceController extends Controller
             if (!empty($data['password'])) {
                 $data['password'] = Hash::make($data['password']);
             } else {
+                // Edit with blank password: keep the current one. Creation
+                // never reaches here blank (required rule above); no fallback.
                 unset($data['password']);
-                if (!$item) {
-                    $data['password'] = Hash::make('password');
-                }
             }
         }
         return array_filter($data, fn ($v) => $v !== '');
