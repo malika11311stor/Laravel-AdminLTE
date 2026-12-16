@@ -50,6 +50,6 @@ class Erp
 
     public static function money($value): string
     {
-        return number_format((float) $value, 2) . ' ' . config('erp.currency', 'د.إ');
+        return Money::format($value === null ? null : (string) $value) . ' ' . config('erp.currency', 'د.إ');
     }
 }

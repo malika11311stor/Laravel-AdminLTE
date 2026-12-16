@@ -5,6 +5,8 @@ namespace App\Services;
 use App\Models\Order;
 use App\Models\OrderStatusHistory;
 use App\Models\TreasuryTransaction;
+use App\Support\Money;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -80,14 +82,14 @@ class OrderService
                 $order->attempts = (int) $order->attempts + 1;
             }
             if ($newStatus === 'delivered') {
-                if ((float) $order->collected_amount <= 0) {
-                    $order->collected_amount = (float) $order->order_value + (float) $order->delivery_fee;
+                if (!Money::isPositive($order->collected_amount)) {
+                    $order->collected_amount = Money::add($order->order_value, $order->delivery_fee);
                 }
                 $merchant = $order->merchant;
                 $order->merchant_commission_amount = $merchant->commission_type === 'percent'
-                    ? round((float) $order->order_value * (float) $merchant->commission_value / 100, 2)
-                    : (float) $merchant->commission_value;
-                $order->driver_commission_amount = (float) ($order->driver?->commission_per_delivery ?? 0);
+                    ? Money::percent($order->order_value, $merchant->commission_value)
+                    : Money::normalize($merchant->commission_value);
+                $order->driver_commission_amount = Money::normalize($order->driver?->commission_per_delivery);
             }
             if ($newStatus === 'returned') {
                 $order->return_status = 'returned';
@@ -103,25 +105,52 @@ class OrderService
                 'is_demo' => (bool) $order->is_demo,
             ]);
 
-            if ($newStatus === 'delivered' && (float) $order->collected_amount > 0) {
-                TreasuryTransaction::firstOrCreate(
-                    ['order_id' => $order->id, 'category' => 'cash_collection'],
-                    [
-                        'transaction_date' => now()->toDateString(),
-                        'type' => 'income',
-                        'amount' => $order->collected_amount,
-                        'payment_method' => $order->payment_method === 'partial' ? 'cash' : $order->payment_method,
-                        'merchant_id' => $order->merchant_id,
-                        'driver_id' => $order->driver_id,
-                        'from_account' => 'driver',
-                        'to_account' => 'treasury',
-                        'notes' => 'تحصيل طلب ' . $order->code,
-                        'is_demo' => (bool) $order->is_demo,
-                    ]
-                );
+            if ($newStatus === 'delivered' && Money::isPositive($order->collected_amount)) {
+                $this->recordCollection($order);
             }
 
             return $order->fresh();
         });
+    }
+
+    /**
+     * Record the COD collection exactly once per order. The unique
+     * dedupe_key in the database is the concurrency guard: if a parallel
+     * request wins the insert, the loser returns the existing entry
+     * instead of creating a duplicate or failing.
+     */
+    public function recordCollection(Order $order): TreasuryTransaction
+    {
+        $dedupeKey = 'cash_collection:order:' . $order->id;
+        $existing = TreasuryTransaction::where('dedupe_key', $dedupeKey)->first();
+        if ($existing) {
+            return $existing;
+        }
+
+        try {
+            // Nested transaction = savepoint, so a unique-key conflict on
+            // PostgreSQL/MySQL/SQLite does not abort the outer transaction.
+            return DB::transaction(fn () => TreasuryTransaction::create([
+                'dedupe_key' => $dedupeKey,
+                'transaction_date' => now()->toDateString(),
+                'type' => 'income',
+                'category' => 'cash_collection',
+                'amount' => Money::normalize($order->collected_amount),
+                'payment_method' => $order->payment_method === 'partial' ? 'cash' : $order->payment_method,
+                'order_id' => $order->id,
+                'merchant_id' => $order->merchant_id,
+                'driver_id' => $order->driver_id,
+                'from_account' => 'driver',
+                'to_account' => 'treasury',
+                'notes' => 'تحصيل طلب ' . $order->code,
+                'is_demo' => (bool) $order->is_demo,
+            ]));
+        } catch (QueryException $e) {
+            $winner = TreasuryTransaction::where('dedupe_key', $dedupeKey)->first();
+            if ($winner) {
+                return $winner;
+            }
+            throw $e;
+        }
     }
 }

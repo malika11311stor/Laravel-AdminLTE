@@ -164,7 +164,7 @@ class DemoDataSeeder extends Seeder
                 'collected_amount' => $collected,
                 'transfer_status' => $status === 'delivered' && mt_rand(1, 100) <= 60 ? 'completed' : null,
                 'return_status' => $status === 'returned' ? 'returned' : null,
-                'merchant_commission_amount' => $status === 'delivered' ? round($value * 0.08, 2) : 0,
+                'merchant_commission_amount' => $status === 'delivered' ? \App\Support\Money::percent((string) $value, '8') : 0,
                 'driver_commission_amount' => $status === 'delivered' ? 5 : 0,
                 'notes' => null,
                 'is_demo' => 1,

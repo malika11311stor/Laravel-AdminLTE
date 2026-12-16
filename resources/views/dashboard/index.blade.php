@@ -30,11 +30,11 @@
                 ['طلبات مسلّمة', $kpis['delivered'], 'bg-success'],
                 ['نسبة التسليم', $kpis['delivery_rate'] . '%', 'bg-info'],
                 ['مرتجعات', $kpis['returned'], 'bg-danger'],
-                ['إجمالي الإيرادات', number_format($kpis['revenue'], 2), 'bg-success'],
-                ['إجمالي المصروفات', number_format($kpis['expenses'], 2), 'bg-warning'],
-                ['صافي الربح', number_format($kpis['net_profit'], 2), 'bg-primary'],
+                ['إجمالي الإيرادات', \App\Support\Money::format($kpis['revenue']), 'bg-success'],
+                ['إجمالي المصروفات', \App\Support\Money::format($kpis['expenses']), 'bg-warning'],
+                ['صافي الربح', \App\Support\Money::format($kpis['net_profit']), 'bg-primary'],
                 ['تنبيهات مفتوحة', $kpis['open_alerts'], 'bg-danger'],
-                ['صافي الخزنة', number_format($kpis['treasury_net'], 2), 'bg-secondary'],
+                ['صافي الخزنة', \App\Support\Money::format($kpis['treasury_net']), 'bg-secondary'],
             ];
         @endphp
         @foreach($cards as [$label, $value, $color])
@@ -57,13 +57,13 @@
         <div class="col-md-6"><div class="card"><div class="card-header">أداء المناديب</div><div class="card-body table-responsive">
             <table class="table table-striped"><thead><tr><th>المندوب</th><th>طلبات</th><th>مسلّم</th><th>مرتجع</th><th>محصّل</th><th>نسبة التسليم</th></tr></thead><tbody>
             @forelse($drivers as $driver)
-                <tr><td>{{ $driver->name }}</td><td>{{ $driver->orders_count }}</td><td>{{ $driver->delivered_count }}</td><td>{{ $driver->returned_count }}</td><td>{{ number_format((float) $driver->collected_sum, 2) }}</td><td>{{ $driver->orders_count ? round($driver->delivered_count / $driver->orders_count * 100, 1) : 0 }}%</td></tr>
+                <tr><td>{{ $driver->name }}</td><td>{{ $driver->orders_count }}</td><td>{{ $driver->delivered_count }}</td><td>{{ $driver->returned_count }}</td><td>{{ \App\Support\Money::format((string) $driver->collected_sum) }}</td><td>{{ $driver->orders_count ? round($driver->delivered_count / $driver->orders_count * 100, 1) : 0 }}%</td></tr>
             @empty<tr><td colspan="6" class="text-center">لا توجد بيانات</td></tr>@endforelse
             </tbody></table></div></div></div>
         <div class="col-md-6"><div class="card"><div class="card-header">أداء التجار</div><div class="card-body table-responsive">
             <table class="table table-striped"><thead><tr><th>التاجر</th><th>طلبات</th><th>مسلّم</th><th>مرتجع</th><th>إيرادات</th><th>مدفوع</th></tr></thead><tbody>
             @forelse($merchants as $merchant)
-                <tr><td>{{ $merchant->name }}</td><td>{{ $merchant->orders_count }}</td><td>{{ $merchant->delivered_count }}</td><td>{{ $merchant->returned_count }}</td><td>{{ number_format((float) $merchant->revenue_sum, 2) }}</td><td>{{ number_format((float) $merchant->paid_amount, 2) }}</td></tr>
+                <tr><td>{{ $merchant->name }}</td><td>{{ $merchant->orders_count }}</td><td>{{ $merchant->delivered_count }}</td><td>{{ $merchant->returned_count }}</td><td>{{ \App\Support\Money::format((string) $merchant->revenue_sum) }}</td><td>{{ \App\Support\Money::format((string) $merchant->paid_amount) }}</td></tr>
             @empty<tr><td colspan="6" class="text-center">لا توجد بيانات</td></tr>@endforelse
             </tbody></table></div></div></div>
     </div>

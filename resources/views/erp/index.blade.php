@@ -53,7 +53,7 @@
                         @elseif(is_bool($value))
                             {{ $value ? 'نعم' : 'لا' }}
                         @elseif(is_numeric($value) && str_contains($col, 'amount') || str_contains($col, 'fee') || str_contains($col, 'value') || str_contains($col, 'cost'))
-                            {{ number_format((float) $value, 2) }}
+                            {{ \App\Support\Money::format((string) $value) }}
                         @else
                             {{ $value }}
                         @endif
